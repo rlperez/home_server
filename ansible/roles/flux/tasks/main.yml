@@ -1,0 +1,60 @@
+---
+- name: Ensure flux-system namespace exists
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: "{{ flux_config.namespace }}"
+
+- name: Create sops-age decryption Secret in flux-system
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: sops-age
+        namespace: "{{ flux_config.namespace }}"
+      type: Opaque
+      stringData:
+        age.agekey: "{{ secrets.flux.age_private_key }}"
+  no_log: true
+
+- name: Bootstrap Flux CD with temporary SSH private key
+  block:
+    - name: Write temporary SSH private key for Flux bootstrap
+      ansible.builtin.tempfile:
+        state: file
+        prefix: flux-ssh-
+      register: flux_ssh_key_file
+      no_log: true
+
+    - name: Populate temporary SSH private key
+      ansible.builtin.copy:
+        content: "{{ secrets.flux.ssh_private_key }}\n"
+        dest: "{{ flux_ssh_key_file.path }}"
+        mode: "0600"
+      no_log: true
+
+    - name: Bootstrap Flux CD against Forgejo
+      ansible.builtin.command:
+        argv:
+          - flux
+          - bootstrap
+          - git
+          - "--url={{ flux_config.git_url }}"
+          - "--branch={{ flux_config.branch }}"
+          - "--path={{ flux_config.path }}"
+          - "--private-key-file={{ flux_ssh_key_file.path }}"
+          - "--silent"
+      register: flux_bootstrap_result
+      changed_when: "'all components are healthy' in flux_bootstrap_result.stderr or 'all components are healthy' in flux_bootstrap_result.stdout"
+      no_log: false
+  always:
+    - name: Remove temporary SSH private key
+      ansible.builtin.file:
+        path: "{{ flux_ssh_key_file.path }}"
+        state: absent
+      when: flux_ssh_key_file is defined and flux_ssh_key_file.path is defined

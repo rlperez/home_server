@@ -1,0 +1,7 @@
+---
+- name: Configure Cert Manager Home
+  hosts: "{{ target_hosts | default('home_servers') }}"
+  become: true
+  gather_facts: true
+  roles:
+    - cert_manager

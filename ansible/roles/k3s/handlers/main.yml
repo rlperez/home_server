@@ -1,0 +1,11 @@
+---
+- name: Restart k3s
+  ansible.builtin.systemd:
+    name: k3s
+    state: restarted
+
+- name: Restart cockpit
+  ansible.builtin.systemd:
+    name: cockpit.socket
+    state: restarted
+  become: true

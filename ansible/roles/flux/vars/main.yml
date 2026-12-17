@@ -1,0 +1,19 @@
+---
+flux_config:
+  namespace: "flux-system"
+  git_url: "ssh://git@git.home.arpa:2222/rlperez/home_server.git"
+  branch: "master"
+  path: "clusters/home-lab"
+  rendered_manifests:
+    - src: "postgres_secret.yaml.j2"
+      dest: "clusters/home-lab/infrastructure/postgres/secret.enc.yaml"
+      encrypt: true
+    - src: "forgejo_secret.yaml.j2"
+      dest: "clusters/home-lab/apps/forgejo/secret.enc.yaml"
+      encrypt: true
+    - src: "forgejo_runner_secret.yaml.j2"
+      dest: "clusters/home-lab/apps/forgejo/runner-secret.enc.yaml"
+      encrypt: true
+    - src: "cockpit_node.yaml.j2"
+      dest: "clusters/home-lab/infrastructure/cockpit/home-lab-1.yaml"
+      encrypt: false

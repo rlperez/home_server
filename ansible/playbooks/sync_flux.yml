@@ -1,0 +1,14 @@
+---
+- name: Render and Sync Flux Manifests
+  hosts: home_servers
+  connection: local
+  gather_facts: false
+  vars_files:
+    - ../roles/postgres/vars/main.yml
+    - ../roles/forgejo/vars/main.yml
+    - ../roles/cert_manager/vars/main.yml
+  tasks:
+    - name: Render and encrypt Flux manifests from inventory and Vault
+      ansible.builtin.import_role:
+        name: flux
+        tasks_from: sync_manifests.yml

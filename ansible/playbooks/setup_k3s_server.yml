@@ -1,0 +1,10 @@
+---
+- name: Configure server and K3s
+  hosts: "{{ target_hosts | default('home_servers') }}"
+  become: true
+  gather_facts: true
+  roles:
+    - automatic_updates
+    - k3s
+    - cert_manager
+    - adguard_home

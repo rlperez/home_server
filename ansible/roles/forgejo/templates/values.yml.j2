@@ -1,0 +1,130 @@
+replicaCount: 1
+
+persistence:
+  enabled: true
+  storageClass: {{ forgejo_config.storage.class }}
+  size: {{ forgejo_config.storage.size }}
+
+service:
+  http:
+    type: ClusterIP
+    port: {{ forgejo_config.server.http.port }}
+  ssh:
+    type: LoadBalancer
+    port: {{ forgejo_config.server.ssh.port }}
+
+ingress:
+  enabled: true
+  className: traefik
+  annotations:
+    cert-manager.io/cluster-issuer: {{ forgejo_config.cluster_issuer }}
+  hosts:
+    - host: {{ forgejo_config.server.domain }}
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: forgejo-tls
+      hosts:
+        - {{ forgejo_config.server.domain }}
+
+postgresql:
+  enabled: false
+postgresql-ha:
+  enabled: false
+valkey:
+  enabled: false
+valkey-cluster:
+  enabled: false
+
+gitea:
+  admin:
+    username: {{ secrets.forgejo.admin.user }}
+    password: {{ secrets.forgejo.admin.password }}
+    email: {{ secrets.forgejo.admin.email }}
+  config:
+    actions:
+      ENABLED: {{ forgejo_config.actions_enabled }}
+    cache:
+      ADAPTER: {{ forgejo_config.cache.adapter }}
+      HOST: '{{ forgejo_config.cache.host if forgejo_config.cache.host is string else (forgejo_config.cache.host | to_json) }}'
+    database:
+      DB_TYPE: postgres
+      HOST: "{{ forgejo_config.database.host }}:{{ forgejo_config.database.port }}"
+      SCHEMA: {{ forgejo_config.database.schema }}
+      SSL_MODE: disable
+    mailer:
+      ENABLED: {{ forgejo_config.mailer.enabled }}
+    packages:
+      ENABLED: {{ forgejo_config.packages.enabled }}
+    repository:
+      DEFAULT_BRANCH: {{ forgejo_config.repository.default_branch }}
+    repository.signing:
+      DEFAULT_TRUST_MODEL: {{ forgejo_config.repository.signing.default_trust_model }}
+    security:
+      INSTALL_LOCK: true
+      LOGIN_REMEMBER_DAYS: {{ forgejo_config.security.login_remember_days }}
+    server:
+      DOMAIN: {{ forgejo_config.server.domain }}
+      SSH_DOMAIN: {{ forgejo_config.server.domain }}
+      ROOT_URL: {{ forgejo_config.server.root_url }}
+      PROTOCOL: http
+      HTTP_ADDR: {{ forgejo_config.server.http.address }}
+      HTTP_PORT: {{ forgejo_config.server.http.port }}
+      START_SSH_SERVER: {{ forgejo_config.server.ssh.enabled }}
+      SSH_PORT: {{ forgejo_config.server.ssh.port }}
+      SSH_LISTEN_PORT: {{ forgejo_config.server.ssh.port }}
+    service:
+      DISABLE_REGISTRATION: {{ forgejo_config.service.disable_registration }}
+      REQUIRE_SIGNIN_VIEW: {{ forgejo_config.service.require_signin_view }}
+      ENABLE_NOTIFY_MAIL: {{ forgejo_config.service.enable_notify_mail }}
+    session:
+      PROVIDER: db
+    queue:
+      TYPE: level
+  additionalConfigFromEnvs:
+    - name: FORGEJO__database__NAME
+      valueFrom:
+        secretKeyRef:
+          name: forgejo-secrets
+          key: FORGEJO__database__NAME
+    - name: FORGEJO__database__USER
+      valueFrom:
+        secretKeyRef:
+          name: forgejo-secrets
+          key: FORGEJO__database__USER
+    - name: FORGEJO__database__PASSWD
+      valueFrom:
+        secretKeyRef:
+          name: forgejo-secrets
+          key: FORGEJO__database__PASSWD
+    - name: FORGEJO__mailer__PROTOCOL
+      valueFrom:
+        secretKeyRef:
+          name: forgejo-secrets
+          key: FORGEJO__mailer__PROTOCOL
+    - name: FORGEJO__mailer__FROM
+      valueFrom:
+        secretKeyRef:
+          name: forgejo-secrets
+          key: FORGEJO__mailer__FROM
+    - name: FORGEJO__mailer__SMTP_ADDR
+      valueFrom:
+        secretKeyRef:
+          name: forgejo-secrets
+          key: FORGEJO__mailer__SMTP_ADDR
+    - name: FORGEJO__mailer__SMTP_PORT
+      valueFrom:
+        secretKeyRef:
+          name: forgejo-secrets
+          key: FORGEJO__mailer__SMTP_PORT
+    - name: FORGEJO__mailer__USER
+      valueFrom:
+        secretKeyRef:
+          name: forgejo-secrets
+          key: FORGEJO__mailer__USER
+    - name: FORGEJO__mailer__PASSWD
+      valueFrom:
+        secretKeyRef:
+          name: forgejo-secrets
+          key: FORGEJO__mailer__PASSWD

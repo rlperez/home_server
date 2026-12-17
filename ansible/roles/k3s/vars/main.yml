@@ -1,0 +1,13 @@
+---
+k3s_config:
+  kubeconfig:
+    local_dest: "{{ playbook_dir }}/../../../kubeconfig/home-server.yaml"
+    mode: "0640"
+  node_name: "{{ inventory_hostname }}"
+  tls_san:
+    - "{{ ansible_host }}"
+    - "{{ inventory_hostname }}"
+    - "{{ inventory_hostname }}.home.arpa"
+    - "{{ inventory_hostname }}.local"
+  disable: []
+  embedded_registry: false

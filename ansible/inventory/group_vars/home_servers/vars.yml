@@ -1,0 +1,4 @@
+---
+k3s:
+  ansible_python_interpreter: /usr/bin/python3.13
+  timezone: "America/New_York"

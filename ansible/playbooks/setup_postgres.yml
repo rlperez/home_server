@@ -1,0 +1,8 @@
+---
+- name: Setup Postgres
+  hosts: "{{ target_hosts | default('home_servers') }}"
+  connection: local
+  become: false
+  gather_facts: false
+  roles:
+    - postgres

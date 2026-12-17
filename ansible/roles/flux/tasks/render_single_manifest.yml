@@ -1,0 +1,92 @@
+---
+- name: Ensure destination directory exists
+  ansible.builtin.file:
+    path: "{{ (playbook_dir + '/../../' + manifest_item.dest) | dirname }}"
+    state: directory
+    mode: "0755"
+
+- name: Create temporary file for rendered manifest
+  ansible.builtin.tempfile:
+    state: file
+    prefix: flux-manifest-
+  register: flux_rendered_tmp
+  no_log: true
+
+- name: Render Jinja2 template to temporary file
+  ansible.builtin.template:
+    src: "{{ manifest_item.src }}"
+    dest: "{{ flux_rendered_tmp.path }}"
+    mode: "0600"
+  no_log: true
+
+- name: Read newly rendered plaintext manifest
+  ansible.builtin.slurp:
+    src: "{{ flux_rendered_tmp.path }}"
+  register: flux_new_plaintext
+  no_log: true
+
+- name: Check if destination manifest already exists
+  ansible.builtin.stat:
+    path: "{{ playbook_dir }}/../../{{ manifest_item.dest }}"
+  register: flux_existing_dest
+
+- name: Read or decrypt existing destination manifest for comparison
+  ansible.builtin.command:
+    argv: >-
+      {{
+        ['sops', '-d', playbook_dir + '/../../' + manifest_item.dest]
+        if manifest_item.encrypt
+        else ['cat', playbook_dir + '/../../' + manifest_item.dest]
+      }}
+  register: flux_existing_plaintext
+  when: flux_existing_dest.stat.exists
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Encrypt entire rendered file with SOPS when changed
+  ansible.builtin.command:
+    argv:
+      - sops
+      - --config
+      - "{{ playbook_dir }}/../.sops.yaml"
+      - --filename-override
+      - "{{ manifest_item.dest }}"
+      - -e
+      - "{{ flux_rendered_tmp.path }}"
+  register: flux_sops_output
+  changed_when: true
+  when:
+    - manifest_item.encrypt
+    - >-
+      not flux_existing_dest.stat.exists
+      or flux_existing_plaintext.rc != 0
+      or (flux_existing_plaintext.stdout | trim) != (flux_new_plaintext.content | b64decode | trim)
+  no_log: true
+
+- name: Write encrypted SOPS manifest to clusters/
+  ansible.builtin.copy:
+    content: "{{ flux_sops_output.stdout }}\n"
+    dest: "{{ playbook_dir }}/../../{{ manifest_item.dest }}"
+    mode: "0644"
+  when:
+    - manifest_item.encrypt
+    - flux_sops_output is changed
+  no_log: true
+
+- name: Write plaintext manifest to clusters/
+  ansible.builtin.copy:
+    content: "{{ flux_new_plaintext.content | b64decode }}"
+    dest: "{{ playbook_dir }}/../../{{ manifest_item.dest }}"
+    mode: "0644"
+  when:
+    - not manifest_item.encrypt
+    - >-
+      not flux_existing_dest.stat.exists
+      or (flux_existing_plaintext.stdout | trim) != (flux_new_plaintext.content | b64decode | trim)
+
+- name: Remove temporary file
+  ansible.builtin.file:
+    path: "{{ flux_rendered_tmp.path }}"
+    state: absent
+  no_log: true

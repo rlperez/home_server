@@ -1,0 +1,8 @@
+---
+- name: Configure K3s
+  hosts: "{{ target_hosts | default('home_servers') }}"
+  become: true
+  gather_facts: true
+  roles:
+    - k3s
+    - cert_manager

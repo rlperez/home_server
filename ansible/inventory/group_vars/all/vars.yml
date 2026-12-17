@@ -1,4 +1,2 @@
 ---
-all:
-  vars:
-    ansible_become_method: sudo
+ansible_user: admin

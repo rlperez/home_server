@@ -78,4 +78,4 @@
   delay: 5
   until:
     - forgejo_runner_status.rc == 0
-    - "'running' in forgejo_runner_status.stdout | lower"
+    - forgejo_runner_status.stdout is search('(?m)^Status\s*=\s*running\s*$')

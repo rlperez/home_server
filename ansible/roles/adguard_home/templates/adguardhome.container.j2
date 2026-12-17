@@ -1,0 +1,23 @@
+[Unit]
+Description=AdGuard Home DNS Server
+After=network-online.target systemd-resolved.service
+Wants=network-online.target
+
+[Container]
+Image={{ adguard_home_config.image }}
+ContainerName=adguardhome
+Network=host
+Volume={{ adguard_home_config.base_directory }}/work:/opt/adguardhome/work:Z
+Volume={{ adguard_home_config.base_directory }}/conf:/opt/adguardhome/conf:Z
+Volume={{ adguard_home_config.base_directory }}/logs:/opt/adguardhome/logs:Z
+Volume={{ adguard_home_config.base_directory }}/stats:/opt/adguardhome/stats:Z
+AutoUpdate=registry
+
+[Service]
+Restart=always
+RestartSec=5
+MemoryMax=512M
+MemoryHigh=384M
+
+[Install]
+WantedBy=multi-user.target

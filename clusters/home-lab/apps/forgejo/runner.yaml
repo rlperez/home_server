@@ -1,0 +1,121 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: forgejo-runner-data
+  namespace: forgejo
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: forgejo-runner
+  namespace: forgejo
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: forgejo-runner
+  template:
+    metadata:
+      labels:
+        app: forgejo-runner
+    spec:
+      securityContext:
+        fsGroup: 1000
+      initContainers:
+        - name: build-ca-bundle
+          image: data.forgejo.org/forgejo/runner:13
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              cat /etc/ssl/certs/ca-certificates.crt /homelab-ca/ca.crt > /certs/ca-bundle.pem
+              chmod 0644 /certs/ca-bundle.pem
+          volumeMounts:
+            - name: homelab-ca
+              mountPath: /homelab-ca
+              readOnly: true
+            - name: ca-bundle
+              mountPath: /certs
+      containers:
+        - name: runner
+          image: data.forgejo.org/forgejo/runner:13
+          command:
+            - forgejo-runner
+            - daemon
+            - -c
+            - /config/config.yml
+          env:
+            - name: HOME
+              value: /data
+            - name: SSL_CERT_FILE
+              value: /certs/ca-bundle.pem
+            - name: DOCKER_HOST
+              value: tcp://127.0.0.1:2375
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 4Gi
+          volumeMounts:
+            - name: runner-data
+              mountPath: /data
+            - name: runner-config
+              mountPath: /config
+              readOnly: true
+            - name: ca-bundle
+              mountPath: /certs
+              readOnly: true
+        - name: dind
+          image: docker:27-dind
+          securityContext:
+            privileged: true
+          env:
+            - name: DOCKER_TLS_CERTDIR
+              value: ""
+          args:
+            - dockerd
+            - -H
+            - tcp://127.0.0.1:2375
+            - --tls=false
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "3"
+              memory: 8Gi
+          volumeMounts:
+            - name: ca-bundle
+              mountPath: /etc/ssl/certs/forgejo
+              readOnly: true
+            - name: dind-storage
+              mountPath: /var/lib/docker
+      volumes:
+        - name: runner-data
+          persistentVolumeClaim:
+            claimName: forgejo-runner-data
+        - name: runner-config
+          secret:
+            secretName: forgejo-runner-secret
+        - name: homelab-ca
+          secret:
+            secretName: forgejo-tls
+            items:
+              - key: ca.crt
+                path: ca.crt
+        - name: ca-bundle
+          emptyDir: {}
+        - name: dind-storage
+          emptyDir: {}

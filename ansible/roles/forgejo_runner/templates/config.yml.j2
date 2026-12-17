@@ -14,11 +14,16 @@ runner:
 {% endfor %}
 
 container:
-  network: ""
+  network: "host"
   enable_ipv6: false
   privileged: false
   docker_host: unix://{{forgejo_runner_config.podman_socket}}
-  options: ""
+  options: >-
+    --volume {{ forgejo_runner_config.ca_bundle_path }}:/etc/ssl/certs/forgejo-ca-bundle.pem:ro,z
+    --volume {{ forgejo_runner_config.ca_bundle_path }}:/etc/ssl/certs/ca-certificates.crt:ro,z
+    --env SSL_CERT_FILE=/etc/ssl/certs/forgejo-ca-bundle.pem
+    --env GIT_SSL_CAINFO=/etc/ssl/certs/forgejo-ca-bundle.pem
+    --env NODE_EXTRA_CA_CERTS: /etc/ssl/certs/forgejo-ca-bundle.pem
   workdir_parent: /workspace
   force_pull: false
   force_rebuild: false

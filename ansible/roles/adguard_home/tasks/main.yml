@@ -1,0 +1,102 @@
+---
+- name: Ensure Podman is installed
+  ansible.builtin.dnf:
+    name: podman
+    state: present
+
+- name: Ensure systemd-resolved drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/resolved.conf.d
+    state: directory
+    mode: "0755"
+
+- name: Configure systemd-resolved to disable port 53 stub listener
+  ansible.builtin.template:
+    src: resolved.conf.j2
+    dest: /etc/systemd/resolved.conf.d/adguardhome.conf
+    mode: "0644"
+  notify: Restart systemd-resolved
+
+- name: Flush handlers to free port 53 immediately
+  ansible.builtin.meta: flush_handlers
+
+- name: Point /etc/resolv.conf to non-stub systemd-resolved file
+  ansible.builtin.file:
+    src: /run/systemd/resolve/resolv.conf
+    dest: /etc/resolv.conf
+    state: link
+    force: true
+
+- name: Open DNS and AdGuard web UI ports in firewalld
+  ansible.posix.firewalld:
+    port: "{{ item }}"
+    permanent: true
+    state: enabled
+    immediate: true
+  loop:
+    - "{{ adguard_home_config.ports.dns }}/tcp"
+    - "{{ adguard_home_config.ports.dns }}/udp"
+    - "{{ adguard_home_config.ports.web }}/tcp"
+
+- name: Create AdGuard Home data directories
+  ansible.builtin.file:
+    path: "{{ adguard_home_config.base_directory }}/{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - conf
+    - work
+    - logs
+    - stats
+
+- name: Render AdGuardHome.yaml configuration
+  ansible.builtin.template:
+    src: AdGuardHome.yaml.j2
+    dest: "{{ adguard_home_config.base_directory }}/conf/AdGuardHome.yaml"
+    mode: "0600"
+    force: false
+  notify: Reload systemd and restart adguardhome
+
+- name: Render AdGuard Home Podman Quadlet unit
+  ansible.builtin.template:
+    src: adguardhome.container.j2
+    dest: /etc/containers/systemd/adguardhome.container
+    mode: "0644"
+  notify: Reload systemd and restart adguardhome
+
+- name: Reload systemd daemon for Quadlet discovery
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Ensure AdGuard Home service is running
+  ansible.builtin.systemd:
+    name: adguardhome
+    state: started
+
+- name: Configure Traefik Ingress for AdGuard Home web dashboard
+  kubernetes.core.k8s:
+    kubeconfig: "{{ adguard_home_config.kubeconfig }}"
+    state: present
+    definition: "{{ lookup('template', 'adguardhome-ingress.yaml.j2') | from_yaml_all | list }}"
+  delegate_to: localhost
+  become: false
+  when: adguard_home_config.ingress.enabled | bool
+
+- name: Forward home.arpa DNS queries in CoreDNS to AdGuard Home
+  kubernetes.core.k8s:
+    state: present
+    definition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: coredns-custom
+        namespace: kube-system
+      data:
+        home-arpa.server: |
+          home.arpa:53 {
+              forward . {{ ansible_host }}
+              cache 30
+          }
+  become: false
+  delegate_to: localhost
+  notify: Restart CoreDNS

@@ -1,0 +1,17 @@
+node-name: {{ k3s_config.node_name }}
+write-kubeconfig-mode: "0640"
+{% if k3s_config.tls_san | length > 0 %}
+tls-san:
+{% for san in k3s_config.tls_san %}
+  - {{ san }}
+{% endfor %}
+{% endif %}
+{% if k3s_config.embedded_registry | bool %}
+embedded-registry: true
+{% endif %}
+{% if k3s_config.disable | length > 0 %}
+disable:
+{% for component in k3s_config.disable %}
+  - {{ component }}
+{% endfor %}
+{% endif %}

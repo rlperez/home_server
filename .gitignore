@@ -1,3 +1,5 @@
 *.env
 *.log
 .vault_pass
+
+kubeconfig/*.y[a]ml

@@ -1,29 +1,32 @@
 ---
 forgejo_config:
-  datacenters:
-    - homelab
-  image: "codeberg.org/forgejo/forgejo:17-rootless"
-  nomad_job_path: "/etc/nomad.d/jobs/forgejo.nomad"
-  nomad_namespace: "services"
-  uid: 1000
-  gid: 1000
-  data_dir: /opt/forgejo
+  chart:
+    ref: "oci://code.forgejo.org/forgejo-helm/forgejo"
+    version: 17.3.4
+  namespace: "forgejo"
+  cluster_issuer: homelab-ca-issuer
+  storage:
+    class: local-path
+    size: 40Gi
   cache:
     adapter: "twoqueue"
-    host: "{\"size\":100,\"recent_ratio\":0.25,\"ghost_ratio\":0.5}"
+    host:
+      size: 100
+      recent_ratio: 0.25
+      ghost_ratio: 0.5
   database:
-    host: postgres.service.consul
+    host: postgres.postgres.svc.cluster.local
     name: "forgejo"
+    namespace: postgres
     schema: "forgejo"
     port: 5432
   actions_enabled: true
-  cpu: 1000
-  memory: 1024
   mailer:
     enabled: true
   packages:
     enabled: true
   repository:
+    default_branch: master
     signing:
       default_trust_model: "committers"
   security:
@@ -41,5 +44,5 @@ forgejo_config:
       port: 2222
   service:
     disable_registration: true
-    require_signin_view: false
+    require_signin_view: true
     enable_notify_mail: true

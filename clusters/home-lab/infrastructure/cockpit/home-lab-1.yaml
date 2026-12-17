@@ -1,0 +1,54 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: "home-lab-1-cockpit-tls"
+  namespace: cockpit
+spec:
+  secretName: "home-lab-1-cockpit-tls"
+  dnsNames:
+    - "home-lab-1.home.arpa"
+  issuerRef:
+    name: "homelab-ca-issuer"
+    kind: ClusterIssuer
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: "home-lab-1"
+  namespace: cockpit
+spec:
+  ports:
+    - name: https
+      port: 9090
+      targetPort: 9090
+---
+apiVersion: v1
+kind: Endpoints
+metadata:
+  name: "home-lab-1"
+  namespace: cockpit
+subsets:
+  - addresses:
+      - ip: "192.168.0.149"
+    ports:
+      - name: https
+        port: 9090
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: "home-lab-1"
+  namespace: cockpit
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - match: Host(`home-lab-1.home.arpa`)
+      kind: Rule
+      services:
+        - name: "home-lab-1"
+          port: 9090
+          scheme: https
+          serversTransport: cockpit-insecure-transport
+  tls:
+    secretName: "home-lab-1-cockpit-tls"

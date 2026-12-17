@@ -1,0 +1,7 @@
+---
+- name: Configure AdGuard Home
+  hosts: "{{ target_hosts | default('home_servers') }}"
+  become: true
+  gather_facts: true
+  roles:
+    - adguard_home

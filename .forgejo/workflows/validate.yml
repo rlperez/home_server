@@ -1,0 +1,61 @@
+name: Validate Infrastructure & Ansible
+
+on:
+  pull_request:
+    branches:
+      - master
+  push:
+    branches:
+      - master
+
+jobs:
+  validate:
+    name: Validate Flux & Ansible
+    runs-on: nix
+    defaults:
+      run:
+        shell: nix --extra-experimental-features "nix-command flakes" develop -c bash -e {0}
+    steps:
+      - name: Checkout repository
+        shell: sh
+        run: |
+          git init .
+          git remote add origin "${FORGEJO_SERVER_URL}/${FORGEJO_REPOSITORY}.git"
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$FORGEJO_TOKEN" | base64 -w0)" \
+            fetch --depth=1 origin "$FORGEJO_SHA"
+          git checkout FETCH_HEAD
+
+      - name: Ensure all *.enc.yaml files are SOPS-encrypted
+        run: |
+          for f in $(find clusters -name '*.enc.yaml'); do
+            if ! grep -q '^sops:' "$f"; then
+              echo "ERROR: $f is NOT encrypted with SOPS!"
+              exit 1
+            fi
+          done
+
+      - name: Decrypt, build Flux Kustomizations & strictly validate all schemas
+        env:
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+        run: |
+          for name in infrastructure apps; do
+            echo "Building and validating Flux Kustomization: $name..."
+            flux build kustomization "$name" \
+              --path "./clusters/home-lab/$name" \
+              --kustomization-file "./clusters/home-lab/$name.yaml" \
+              --dry-run | kubeconform \
+              -strict \
+              -schema-location default \
+              -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+          done
+
+      - name: Run ansible-playbook syntax check and ansible-lint
+        run: |
+          cd ansible
+          echo ${{ secrets.ANSIBLE_VAULT_TOKEN }} > .vault_pass
+
+          for pb in playbooks/*.yml; do
+            echo "Checking syntax: $pb"
+            ansible-playbook -i inventory/hosts.yml --syntax-check "$pb"
+          done
+          ansible-lint

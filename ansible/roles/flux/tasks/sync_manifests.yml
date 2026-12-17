@@ -1,0 +1,6 @@
+---
+- name: Render and encrypt Flux manifests
+  ansible.builtin.include_tasks: render_single_manifest.yml
+  loop: "{{ flux_config.rendered_manifests }}"
+  loop_control:
+    loop_var: manifest_item

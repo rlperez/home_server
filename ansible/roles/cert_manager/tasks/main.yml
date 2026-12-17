@@ -1,0 +1,56 @@
+---
+- name: Deploy cert-manager via Helm
+  kubernetes.core.helm:
+    kubeconfig: "{{ cert_manager_config.kubeconfig }}"
+    name: cert-manager
+    chart_ref: "{{ cert_manager_config.chart.repo.url }}"
+    chart_version: "{{ cert_manager_config.chart.version | default(omit, true) }}"
+    release_namespace: "{{ cert_manager_config.namespace }}"
+    create_namespace: true
+    wait: true
+    values: "{{ lookup('template', 'cert-manager-values.yaml.j2') | from_yaml }}"
+  delegate_to: localhost
+  become: false
+
+- name: Apply Homelab Root CA and ClusterIssuer manifests
+  kubernetes.core.k8s:
+    kubeconfig: "{{ cert_manager_config.kubeconfig }}"
+    state: present
+    definition: "{{ lookup('template', 'homelab-ca-issuer.yaml.j2') | from_yaml_all | list }}"
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+- name: Wait for Homelab Root CA secret to be generated
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ cert_manager_config.kubeconfig }}"
+    api_version: v1
+    kind: Secret
+    name: "{{ cert_manager_config.ca.secret_name }}"
+    namespace: "{{ cert_manager_config.namespace }}"
+  register: cert_manager_ca_secret
+  until:
+    - cert_manager_ca_secret.resources | length > 0
+    - cert_manager_ca_secret.resources[0].data['ca.crt'] is defined
+  retries: 20
+  delay: 5
+  delegate_to: localhost
+  become: false
+  no_log: true
+
+- name: Ensure local certs directory exists
+  ansible.builtin.file:
+    path: "{{ cert_manager_config.ca.export_path | dirname }}"
+    state: directory
+    mode: "0755"
+  delegate_to: localhost
+  become: false
+
+- name: Export Homelab Root CA certificate locally
+  ansible.builtin.copy:
+    content: "{{ cert_manager_ca_secret.resources[0].data['ca.crt'] | b64decode }}"
+    dest: "{{ cert_manager_config.ca.export_path }}"
+    mode: "0644"
+  delegate_to: localhost
+  become: false
+  no_log: true

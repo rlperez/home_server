@@ -1,0 +1,15 @@
+---
+cert_manager_config:
+  kubeconfig: "{{ playbook_dir }}/../../kubeconfig/home-server.yaml"
+  namespace: cert-manager
+  ca:
+    common_name: "Homelab Root CA"
+    secret_name: "homelab-root-ca-secret"
+    issuer_name: "homelab-ca-issuer"
+    export_path: "{{ playbook_dir }}/../../certs/homelab-root-ca.crt"
+  chart:
+    name: "jetstack/cert-manager"
+    version: ""
+    repo:
+      name: jetstack
+      url: "oci://quay.io/jetstack/charts/cert-manager"

@@ -1,0 +1,55 @@
+---
+adguard_home_config:
+  image: "docker.io/adguard/adguardhome:latest"
+  kubeconfig: "{{ playbook_dir }}/../../kubeconfig/home-server.yaml"
+
+  base_directory: "/opt/adguardhome"
+  ports:
+    web: 8080
+    dns: 53
+
+  rewrites:
+    - domain: "*.home.arpa"
+      answer: "{{ ansible_host }}"
+    - domain: "home.arpa"
+      answer: "{{ ansible_host }}"
+
+  upstream_dns:
+    - 9.9.9.9
+
+  bootstrap_dns:
+    - 9.9.9.9
+    - 149.112.112.112
+    - 2620:fe::fe
+    - 2620:fe::9
+
+  blocked_services: []
+
+  filters:
+    - enabled: true
+      url: "https://big.oisd.nl"
+      name: "OISD Big"
+      id: 1
+    - enabled: true
+      url: "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt"
+      name: "HaGeZi Multi PRO"
+      id: 2
+    - enabled: true
+      url: "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.medium.txt"
+      name: "HaGeZi's Threat Intelligence Feeds - Medium"
+      id: 3
+
+  whitelists:
+    - enabled: true
+      url: "https://badblock.celenity.dev/abp/whitelist.txt"
+      name: "BadBlock Whitelist"
+      id: 4
+    - enabled: true
+      url: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/whitelist-urlshortener.txt"
+      name: "HaGeZi's URL Shorteners"
+      id: 5
+
+  ingress:
+    enabled: true
+    namespace: networking
+    host: dns.home.arpa

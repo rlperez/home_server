@@ -8,7 +8,7 @@ metadata:
 spec:
   interval: 1m0s
   ref:
-    branch: master
+    branch: migrate_to_k3s_for_simplicity
   secretRef:
     name: flux-system
   url: ssh://git@git.home.arpa:2222/rlperez/home_server.git

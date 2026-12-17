@@ -1,0 +1,124 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: forgejo
+  namespace: forgejo
+spec:
+  interval: 1h
+  url: oci://code.forgejo.org/forgejo-helm/forgejo
+  ref:
+    semver: ">=17.0.0 <18.0.0"
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: forgejo
+  namespace: forgejo
+spec:
+  interval: 30m
+  chartRef:
+    kind: OCIRepository
+    name: forgejo
+  valuesFrom:
+    - kind: Secret
+      name: forgejo-secrets
+      valuesKey: username
+      targetPath: gitea.admin.username
+    - kind: Secret
+      name: forgejo-secrets
+      valuesKey: password
+      targetPath: gitea.admin.password
+    - kind: Secret
+      name: forgejo-secrets
+      valuesKey: email
+      targetPath: gitea.admin.email
+  values:
+    persistence:
+      enabled: true
+      existingClaim: gitea-shared-storage
+      size: 40Gi
+    service:
+      ssh:
+        type: LoadBalancer
+        port: 2222
+    gitea:
+      config:
+        actions:
+          ENABLED: true
+        cache:
+          ADAPTER: twoqueue
+          HOST: '{"size":100,"recent_ratio":0.25,"ghost_ratio":0.5}'
+        database:
+          DB_TYPE: postgres
+          HOST: postgres.postgres.svc.cluster.local:5432
+          SCHEMA: forgejo
+        mailer:
+          ENABLED: true
+        repository:
+          DEFAULT_BRANCH: master
+        repository.signing:
+          DEFAULT_TRUST_MODEL: committers
+        server:
+          DOMAIN: git.home.arpa
+          ROOT_URL: https://git.home.arpa
+          SSH_PORT: 2222
+      additionalConfigFromEnvs:
+        - name: FORGEJO__database__NAME
+          valueFrom:
+            secretKeyRef:
+              name: forgejo-secrets
+              key: FORGEJO__database__NAME
+        - name: FORGEJO__database__USER
+          valueFrom:
+            secretKeyRef:
+              name: forgejo-secrets
+              key: FORGEJO__database__USER
+        - name: FORGEJO__database__PASSWD
+          valueFrom:
+            secretKeyRef:
+              name: forgejo-secrets
+              key: FORGEJO__database__PASSWD
+        - name: FORGEJO__mailer__PROTOCOL
+          valueFrom:
+            secretKeyRef:
+              name: forgejo-secrets
+              key: FORGEJO__mailer__PROTOCOL
+        - name: FORGEJO__mailer__FROM
+          valueFrom:
+            secretKeyRef:
+              name: forgejo-secrets
+              key: FORGEJO__mailer__FROM
+        - name: FORGEJO__mailer__SMTP_ADDR
+          valueFrom:
+            secretKeyRef:
+              name: forgejo-secrets
+              key: FORGEJO__mailer__SMTP_ADDR
+        - name: FORGEJO__mailer__SMTP_PORT
+          valueFrom:
+            secretKeyRef:
+              name: forgejo-secrets
+              key: FORGEJO__mailer__SMTP_PORT
+        - name: FORGEJO__mailer__USER
+          valueFrom:
+            secretKeyRef:
+              name: forgejo-secrets
+              key: FORGEJO__mailer__USER
+        - name: FORGEJO__mailer__PASSWD
+          valueFrom:
+            secretKeyRef:
+              name: forgejo-secrets
+              key: FORGEJO__mailer__PASSWD
+    ingress:
+      enabled: true
+      className: traefik
+      annotations:
+        cert-manager.io/cluster-issuer: homelab-ca-issuer
+      hosts:
+        - host: git.home.arpa
+          paths:
+            - path: /
+              pathType: Prefix
+      tls:
+        - secretName: forgejo-tls
+          hosts:
+            - git.home.arpa
