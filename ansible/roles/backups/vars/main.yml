@@ -1,0 +1,68 @@
+---
+backups_config:
+  repo_password: "{{ secrets.backup.restic.password }}"
+  s3:
+    endpoint: "s3.ca-montreal-1.megas4.com"
+    bucket: "home-server-backups"
+    prefix: "{{ inventory_hostname }}"
+    region: "ca-montreal-1"
+    access_key: "{{ secrets.backup.s3.access_key_id }}"
+    secret_key: "{{ secrets.backup.s3.secret_access_key }}"
+
+  staging_dir: /var/backups/restic-staging
+  backup_paths:
+    - /etc                                   # incl. quadlets, fstab, ssh host keys, k3s config
+    - /home                                  # incl. rootless quadlets in ~/.config/containers/systemd
+    - /root
+    - /var/lib/rancher/k3s/server/token
+    - /var/lib/rancher/k3s/server/tls
+    - /var/lib/rancher/k3s/server/manifests
+    - /var/lib/rancher/k3s/storage           # PVC data (Forgejo, AdGuard, etc.)
+    - "{{ backups_config.staging_dir }}"      # SQLite + Postgres dumps land here
+
+  exclude_patterns:
+    - /var/lib/rancher/k3s/agent
+    - /var/lib/rancher/k3s/data
+    - /var/lib/rancher/k3s/server/db
+    - /var/lib/rancher/k3s/storage/*_postgres_*
+    - /home/*/.cache
+    - "*.tmp"
+
+  extra_paths: []
+
+  k3s:
+    sqlite_dump: true
+    db_path: /var/lib/rancher/k3s/server/db/state.db
+    kubectl: /usr/local/bin/kubectl
+    kubeconfig: /etc/rancher/k3s/k3s.yaml
+
+# --- Postgres dumps (pg_dump inside the pod via kubectl exec) ---
+  postgres:
+    dumps: []
+# Example:
+# dumps:
+#   - name: forgejo
+#     namespace: databases
+#     target: statefulset/postgres      # anything `kubectl exec` accepts (pod/x, deploy/x)
+#     container: postgres               # optional
+#     user: postgres
+#     database: forgejo
+#     password_env: POSTGRES_PASSWORD   # optional: env var inside the pod holding the password
+    globals: true              # also dump roles (pg_dumpall --globals-only), uses first entry
+
+  schedule:
+    timer:
+      oncalendar: "*-*-* 04:00:00"
+      random_delay: "30m"
+    keep:
+      daily: 7
+      weekly: 4
+      monthly: 3
+      yearly: 1
+    prune_weekday: "Sun"
+    check_weekday: "Sun"
+
+  extra_backup_args: ""
+  conf_dir: /etc/restic
+  script_path: /usr/local/sbin/restic-backup.sh
+  service_name: restic-backup

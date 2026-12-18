@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Managed by Ansible
+set -euo pipefail
+set -a; . {{ backups_config.conf_dir }}/restic.env; set +a
+
+{% if backups_config.k3s.sqlite_dump %}
+if [ -f "{{ backups_config.k3s.db_path }}" ]; then
+  mkdir -p "{{ backups_config.staging_dir }}/k3s"
+  sqlite3 "{{ backups_config.k3s.db_path }}" ".backup '{{ backups_config.staging_dir }}/k3s/state.db.tmp'"
+  mv -f "{{ backups_config.staging_dir }}/k3s/state.db.tmp" "{{ backups_config.staging_dir }}/k3s/state.db"
+fi
+{% endif %}
+
+{% if backups_config.postgres.dumps | length > 0 %}
+export KUBECONFIG="{{ restic_kubeconfig }}"
+mkdir -p "{{ backups_config.staging_dir }}/postgres"
+DUMP_FAILED=0
+{% for db in backups_config.postgres.dumps %}
+if ! {{ restic_kubectl }} exec -n {{ db.namespace }} {{ db.target }}{% if db.container is defined %} -c {{ db.container }}{% endif %} -- \
+  sh -c '{% if db.password_env is defined %}PGPASSWORD="${{ '{' }}{{ db.password_env }}{{ '}' }}" {% endif %}pg_dump -U {{ db.user }} -Fc {{ db.database }}' \
+  > "{{ backups_config.staging_dir }}/postgres/{{ db.name }}.dump.tmp"; then
+  echo "pg_dump failed for {{ db.name }}" >&2; DUMP_FAILED=1
+  rm -f "{{ backups_config.staging_dir }}/postgres/{{ db.name }}.dump.tmp"
+else
+  mv -f "{{ backups_config.staging_dir }}/postgres/{{ db.name }}.dump.tmp" "{{ backups_config.staging_dir }}/postgres/{{ db.name }}.dump"
+fi
+{% endfor %}
+{% if restic_postgres_globals %}
+{% set g = backups_config.postgres.dumps[0] %}
+if {{ restic_kubectl }} exec -n {{ g.namespace }} {{ g.target }}{% if g.container is defined %} -c {{ g.container }}{% endif %} -- \
+  sh -c '{% if g.password_env is defined %}PGPASSWORD="${{ '{' }}{{ g.password_env }}{{ '}' }}" {% endif %}pg_dumpall -U {{ g.user }} --globals-only' \
+  > "{{ backups_config.staging_dir }}/postgres/globals.sql.tmp"; then
+  mv -f "{{ backups_config.staging_dir }}/postgres/globals.sql.tmp" "{{ backups_config.staging_dir }}/postgres/globals.sql"
+else
+  echo "pg_dumpall --globals-only failed" >&2; DUMP_FAILED=1
+  rm -f "{{ backups_config.staging_dir }}/postgres/globals.sql.tmp"
+fi
+{% endif %}
+{% endif %}
+
+restic backup \
+  --one-file-system \
+  --tag scheduled \
+  --exclude-file {{ backups_config.conf_dir }}/excludes \
+  --exclude-caches \
+  {{ backups_config.extra_backup_args }} \
+{% for p in (backups_config.backup_paths + backups_config.extra_paths) %}
+  "{{ p }}"{{ ' \\' if not loop.last else '' }}
+{% endfor %}
+
+FORGET_ARGS=(--tag scheduled --group-by "host,tags"
+  --keep-daily {{ backups_config.schedule.keep.daily }} --keep-weekly {{ backups_config.schedule.keep.weekly }}
+  --keep-monthly {{ backups_config.schedule.keep.monthly }} --keep-yearly {{ backups_config.schedule.keep.yearly }})
+
+{% if backups_config.schedule.prune_weekday %}
+if [ "$(date +%a)" = "{{ backups_config.schedule.prune_weekday }}" ]; then
+  restic forget "${FORGET_ARGS[@]}" --prune
+else
+  restic forget "${FORGET_ARGS[@]}"
+fi
+{% else %}
+restic forget "${FORGET_ARGS[@]}" --prune
+{% endif %}
+
+{% if backups_config.schedule.check_weekday %}
+if [ "$(date +%a)" = "{{ backups_config.schedule.check_weekday }}" ]; then
+  restic check
+fi
+{% endif %}
+
+{% if backups_config.postgres.dumps | length > 0 %}
+exit "$DUMP_FAILED"
+{% endif %}

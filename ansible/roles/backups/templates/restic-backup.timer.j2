@@ -1,0 +1,10 @@
+[Unit]
+Description=Scheduled restic backup
+
+[Timer]
+OnCalendar={{ backups_config.schedule.timer.oncalendar }}
+RandomizedDelaySec={{ backups_config.schedule.timer.random_delay }}
+Persistent=true
+
+[Install]
+WantedBy=timers.target

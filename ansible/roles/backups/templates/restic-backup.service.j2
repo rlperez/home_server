@@ -1,0 +1,12 @@
+[Unit]
+Description=Restic backup to S3-compatible storage
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart={{ backups_config.script_path }}
+CacheDirectory=restic
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=6h

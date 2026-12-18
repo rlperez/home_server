@@ -1,0 +1,98 @@
+---
+- name: Assert credentials are provided
+  ansible.builtin.assert:
+    that:
+      - backups_config.s3.access_key | length > 0
+      - backups_config.s3.secret_key | length > 0
+      - backups_config.repo_password | length > 0
+    fail_msg: "Set backups_config.s3.access_key, backups_config.s3.secret_key and backups_config.repo_password (use ansible-vault)."
+
+- name: Install packages
+  ansible.builtin.dnf:
+    name: "{{ ['restic'] + (['sqlite'] if backups_config.k3s.sqlite_dump else []) }}"
+    state: present
+
+- name: Create config and staging directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  loop:
+    - "{{ backups_config.conf_dir }}"
+    - "{{ backups_config.staging_dir }}"
+
+- name: Write environment file (credentials)
+  ansible.builtin.template:
+    src: restic.env.j2
+    dest: "{{ backups_config.conf_dir }}/restic.env"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: Write repository password file
+  ansible.builtin.copy:
+    content: "{{ backups_config.repo_password }}"
+    dest: "{{ backups_config.conf_dir }}/password"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+
+- name: Write exclude file
+  ansible.builtin.copy:
+    content: "{{ backups_config.exclude_patterns | join('\n') }}\n"
+    dest: "{{ backups_config.conf_dir }}/excludes"
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Install backup script
+  ansible.builtin.template:
+    src: restic-backup.sh.j2
+    dest: "{{ backups_config.script_path }}"
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Install systemd service and timer
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "/etc/systemd/system/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - { src: restic-backup.service.j2, dest: "{{ backups_config.service_name }}.service" }
+    - { src: restic-backup.timer.j2, dest: "{{ backups_config.service_name }}.timer" }
+  notify: Reload systemd
+
+- name: Flush handlers so units are known
+  ansible.builtin.meta: flush_handlers
+
+- name: Check whether the repository exists
+  ansible.builtin.shell: |
+    set -a; . {{ backups_config.conf_dir }}/restic.env; set +a
+    restic cat config >/dev/null 2>&1
+  register: backups_repo_check
+  changed_when: false
+  failed_when: false
+  no_log: true
+
+- name: Initialise repository
+  ansible.builtin.shell: |
+    set -a; . {{ backups_config.conf_dir }}/restic.env; set +a
+    restic init
+  when: backups_repo_check.rc != 0
+  register: backups_init
+  changed_when: true
+  no_log: true
+
+- name: Enable and start the timer
+  ansible.builtin.systemd:
+    name: "{{ backups_config.service_name }}.timer"
+    daemon_reload: true
+    enabled: true
+    state: started

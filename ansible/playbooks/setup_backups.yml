@@ -1,0 +1,6 @@
+---
+- name: Configure backups
+  hosts: "{{ target_hosts | default('home_servers') }}"
+  become: true
+  roles:
+    - role: backups
